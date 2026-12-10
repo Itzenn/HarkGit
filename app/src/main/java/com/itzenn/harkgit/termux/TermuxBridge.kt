@@ -19,6 +19,8 @@ data class CommandResult(
     val exitCode: Int,
     /** Error interno de Termux (por ejemplo, allow-external-apps desactivado). */
     val internalError: String? = null,
+    /** true si la salida ya llegó en vivo por LiveLog. */
+    val streamed: Boolean = false,
 ) {
     val ok get() = internalError == null && exitCode == 0
 }
@@ -63,11 +65,17 @@ object TermuxBridge {
         workdir: String = HOME,
         label: String = "HarkGit",
         timeoutMs: Long = 10 * 60_000L,
+        live: ((String) -> Unit)? = null,
     ): CommandResult {
         if (!isInstalled(ctx)) return CommandResult("", "", -1, "Termux no está instalado")
         if (!hasPermission(ctx)) return CommandResult("", "", -1, "Falta el permiso RUN_COMMAND de Termux")
 
         val id = counter.getAndIncrement()
+        val channel = "c$id"
+        val fullScript = if (live != null) {
+            LiveLog.open(channel) { l -> if (l != "HG_LIVE") live(l) }
+            LiveLog.prelude(channel) + "\n" + script
+        } else script
         val deferred = CompletableDeferred<CommandResult>()
         pending[id] = deferred
 
@@ -79,7 +87,7 @@ object TermuxBridge {
         val intent = Intent(ACTION).apply {
             setClassName(PACKAGE, SERVICE)
             putExtra(EXTRA_PATH, BASH)
-            putExtra(EXTRA_ARGS, arrayOf("-lc", script))
+            putExtra(EXTRA_ARGS, arrayOf("-lc", fullScript))
             putExtra(EXTRA_WORKDIR, workdir)
             putExtra(EXTRA_BACKGROUND, true)
             putExtra(EXTRA_SESSION_ACTION, "0")
@@ -89,12 +97,16 @@ object TermuxBridge {
         try {
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
         } catch (t: Throwable) {
-            pending.remove(id)
+            pending.remove(id); LiveLog.close(channel)
             return CommandResult("", "", -1, "No se pudo contactar a Termux: ${t.message}")
         }
         val res = withTimeoutOrNull(timeoutMs) { deferred.await() }
         pending.remove(id)
-        return res ?: CommandResult("", "", -1, "Termux no respondió (¿allow-external-apps=true?)")
+        // Margen para que lleguen las últimas líneas del socket.
+        if (live != null) { kotlinx.coroutines.delay(400); LiveLog.close(channel) }
+        val r = res ?: return CommandResult("", "", -1, "Termux no respondió (¿allow-external-apps=true?)")
+        val streamed = r.stdout.contains("HG_LIVE")
+        return r.copy(stdout = r.stdout.replace("HG_LIVE\n", "").replace("HG_LIVE", ""), streamed = streamed)
     }
 
     /** Abre Termux en primer plano para que el usuario vea o instale cosas. */
@@ -105,13 +117,36 @@ object TermuxBridge {
         }
     }
 
-    /** Comando de preparación que el usuario pega una vez en Termux. */
-    const val SETUP_SNIPPET =
-        "pkg update -y && pkg install -y git python cloudflared && " +
-            "(command -v node >/dev/null || pkg install -y nodejs-lts) && " +
-            "mkdir -p ~/.termux && grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null " +
-            "|| echo 'allow-external-apps=true' >> ~/.termux/termux.properties; termux-reload-settings; " +
-            "echo 'HarkGit listo ✔'"
+    /** Única línea que el usuario pega en Termux: habilita que HarkGit le envíe comandos. */
+    const val ENABLE_SNIPPET =
+        "mkdir -p ~/.termux && (grep -q '^allow-external-apps=true' ~/.termux/termux.properties 2>/dev/null " +
+            "|| echo 'allow-external-apps=true' >> ~/.termux/termux.properties) && termux-reload-settings && echo 'HarkGit conectado ✔'"
+
+    /** Preparación completa que HarkGit ejecuta por sí mismo, con salida en vivo. */
+    val SETUP_SCRIPT = """
+        export DEBIAN_FRONTEND=noninteractive
+        APT_OPTS='-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef'
+        echo "⬆ Actualizando repositorios y paquetes (pkg upgrade)…"
+        yes | pkg update -y ${'$'}APT_OPTS 2>&1
+        yes | pkg upgrade -y ${'$'}APT_OPTS 2>&1
+        echo "📦 Instalando git, python y cloudflared…"
+        yes | pkg install -y ${'$'}APT_OPTS git python cloudflared 2>&1
+        if ! node -v >/dev/null 2>&1; then
+          echo "📦 Instalando Node.js LTS…"
+          yes | pkg install -y ${'$'}APT_OPTS nodejs-lts 2>&1 || yes | pkg reinstall -y ${'$'}APT_OPTS nodejs-lts 2>&1
+        fi
+        echo "● Verificando"
+        ok=1
+        for b in git node npm python cloudflared; do
+          if v=${'$'}(${'$'}b --version 2>&1 | head -n 1) && [ -n "${'$'}v" ] && ! echo "${'$'}v" | grep -q 'CANNOT LINK'; then
+            echo "  ✔ ${'$'}b ${'$'}v"
+          else
+            echo "  ✖ ${'$'}b no funciona: ${'$'}v"; ok=0
+          fi
+        done
+        mkdir -p ~/harkgit
+        [ ${'$'}ok = 1 ] && echo HG_SETUP_OK || { echo HG_SETUP_PARTIAL; exit 6; }
+    """.trimIndent()
 }
 
 class TermuxResultReceiver : BroadcastReceiver() {

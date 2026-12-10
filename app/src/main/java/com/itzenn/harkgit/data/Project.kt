@@ -36,6 +36,8 @@ data class Project(
     val root: String = "",
     val isPrivate: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** SHA corto del commit desplegado por última vez. */
+    val deployedSha: String? = null,
 ) {
     /** Nombre de carpeta seguro, usado tanto en Termux como en el almacenamiento de la app. */
     val slug: String
@@ -47,7 +49,7 @@ data class Project(
         .put("id", id).put("name", name).put("repo", repoFullName).put("branch", branch)
         .put("type", type.name).put("port", port).put("install", installCmd)
         .put("start", startCmd).put("root", root).put("private", isPrivate)
-        .put("createdAt", createdAt)
+        .put("createdAt", createdAt).put("deployedSha", deployedSha ?: "")
 
     companion object {
         /** Comandos por defecto de la 0.1.0 que ocultaban errores; se migran solos. */
@@ -70,6 +72,7 @@ data class Project(
                 root = o.optString("root", ""),
                 isPrivate = o.optBoolean("private", false),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                deployedSha = o.optString("deployedSha").ifBlank { null },
             )
         }
     }

@@ -23,6 +23,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Language
@@ -50,7 +52,10 @@ import com.itzenn.harkgit.data.ProjectStore
 import com.itzenn.harkgit.data.ProjectType
 import com.itzenn.harkgit.host.ProjectStatus
 import com.itzenn.harkgit.host.RunState
+import com.itzenn.harkgit.host.RepoWatcher
 import com.itzenn.harkgit.host.Runtime
+import com.itzenn.harkgit.host.SetupStep
+import com.itzenn.harkgit.host.TermuxSetup
 import com.itzenn.harkgit.ui.components.GlassCard
 import com.itzenn.harkgit.ui.components.GradientTitle
 import com.itzenn.harkgit.ui.components.Pill
@@ -69,6 +74,7 @@ fun ProjectsScreen(onOpen: (Project) -> Unit, onNew: () -> Unit) {
     val projects by ProjectStore.projects.collectAsStateWithLifecycle()
     val status by Runtime.status.collectAsStateWithLifecycle()
     val running = projects.count { status[it.id]?.state == RunState.RUNNING }
+    val termuxStep by TermuxSetup.step.collectAsStateWithLifecycle()
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -94,6 +100,18 @@ fun ProjectsScreen(onOpen: (Project) -> Unit, onNew: () -> Unit) {
                     Stat("$running", "en vivo", Hg.Lime, Modifier.weight(1f))
                     Stat("${projects.size}", "proyectos", Hg.Cyan, Modifier.weight(1f))
                     Stat(Runtime.lanIp() ?: "—", "IP LAN", Hg.Violet, Modifier.weight(1.4f))
+                }
+            }
+        }
+        if (termuxStep != SetupStep.READY && termuxStep != SetupStep.CHECKING) item {
+            GlassCard(Modifier.fillMaxWidth(), accent = Hg.Amber, corner = 22.dp, onClick = { TermuxSetup.open() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Build, null, tint = Hg.Amber, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Termux aún no está listo", color = Hg.Text, fontWeight = FontWeight.Bold)
+                        Text("Necesario para Node.js y Python. Toca para prepararlo.", color = Hg.Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -131,6 +149,8 @@ private fun EmptyHero(onNew: () -> Unit) {
 @Composable
 fun ProjectCard(p: Project, s: ProjectStatus, onOpen: () -> Unit) {
     val ctx = LocalContext.current
+    val updates by RepoWatcher.updates.collectAsStateWithLifecycle()
+    val upd = updates[p.id]
     val accent = if (s.state == RunState.STOPPED) p.type.accent() else s.state.color()
     GlassCard(Modifier.fillMaxWidth().animateContentSize(), accent = accent, onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +167,22 @@ fun ProjectCard(p: Project, s: ProjectStatus, onOpen: () -> Unit) {
             Text(s.message, color = s.state.color(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(":${p.port}", color = Hg.Muted, fontFamily = Hg.Mono, fontSize = 12.sp)
             if (s.hits > 0) Text("  ·  ${s.hits} req", color = Hg.Muted, fontFamily = Hg.Mono, fontSize = 12.sp)
+        }
+        if (upd != null) {
+            Row(
+                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(Brush.horizontalGradient(listOf(Hg.Violet.copy(alpha = 0.22f), Hg.Magenta.copy(alpha = 0.12f))))
+                    .clickable { Runtime.restart(p) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.NewReleases, null, tint = Hg.Violet, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Nueva versión en ${p.branch} · ${upd.sha}", color = Hg.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(upd.message.lineSequence().firstOrNull().orEmpty(), color = Hg.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("Redesplegar", color = Hg.Violet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
         s.localUrl?.let { url -> UrlRow(Icons.Rounded.Language, url, Hg.Cyan) { ctx.openUrl(url) } }
         s.publicUrl?.let { url -> UrlRow(Icons.Rounded.Public, url, Hg.Magenta) { ctx.openUrl(url) } }

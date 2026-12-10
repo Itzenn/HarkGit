@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
@@ -48,6 +50,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.itzenn.harkgit.data.SecureStore
 import com.itzenn.harkgit.github.GitHubApi
+import com.itzenn.harkgit.host.RepoWatcher
+import com.itzenn.harkgit.host.SetupStep
+import com.itzenn.harkgit.host.TermuxSetup
+import com.itzenn.harkgit.host.Updater
 import com.itzenn.harkgit.termux.TermuxBridge
 import com.itzenn.harkgit.ui.components.GlassCard
 import com.itzenn.harkgit.ui.components.GradientTitle
@@ -66,6 +72,7 @@ fun SettingsScreen() {
     // Se recalcula al tocar "Revisar"
     val installed = remember(tick) { TermuxBridge.isInstalled(ctx) }
     val perm = remember(tick) { TermuxBridge.hasPermission(ctx) }
+    val termuxStep by TermuxSetup.step.collectAsStateWithLifecycle()
     val battery = remember(tick) {
         ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
@@ -91,24 +98,32 @@ fun SettingsScreen() {
                 ActionChip("Cerrar sesión", Icons.Rounded.Logout, Hg.Red) { SecureStore.setAccount(null, null) }
             } else {
                 Text(
-                    "Pega un token personal (fine-grained con Contents: read, o clásico con repo) para ver y desplegar tus repos privados.",
+                    "Pega un token personal para ver y desplegar tus repos privados. Sirven los clásicos (ghp_…, con permiso repo) " +
+                        "y los fine-grained (github_pat_…, con Contents: read).",
                     color = Hg.Muted, fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = tokenInput, onValueChange = { tokenInput = it.trim() }, singleLine = true,
+                    value = tokenInput, onValueChange = { tokenInput = it.filterNot(Char::isWhitespace) }, singleLine = true,
                     label = { Text("ghp_… / github_pat_…") }, modifier = Modifier.fillMaxWidth(),
+                    supportingText = {
+                        val kind = GitHubApi.tokenKind(tokenInput)
+                        if (tokenInput.isNotEmpty()) Text(kind?.let { "Token $it detectado" } ?: "Formato no reconocido", color = if (kind != null) Hg.Lime else Hg.Amber)
+                    },
                     visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Hg.Violet, unfocusedBorderColor = Hg.Stroke),
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionChip("Conectar", Icons.Rounded.Key, Hg.Violet, filled = true, enabled = tokenInput.length > 20) {
+                    ActionChip("Conectar", Icons.Rounded.Key, Hg.Violet, filled = true, enabled = tokenInput.length >= 36) {
                         scope.launch {
                             msg = "Verificando…"
                             runCatching { GitHubApi.me(tokenInput) }
                                 .onSuccess { SecureStore.setAccount(tokenInput, it); tokenInput = ""; msg = null }
-                                .onFailure { msg = "✖ ${it.message}" }
+                                .onFailure {
+                                    msg = if (it is com.itzenn.harkgit.github.GitHubException && it.code == 401)
+                                        "✖ GitHub rechazó el token (vencido, revocado o mal copiado)" else "✖ ${it.message}"
+                                }
                         }
                     }
                     ActionChip("Crear token", Icons.Rounded.OpenInNew, Hg.Muted) {
@@ -122,32 +137,20 @@ fun SettingsScreen() {
         GlassCard(Modifier.fillMaxWidth(), accent = Hg.Lime) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Puente Termux", style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                ActionChip("Revisar", Icons.Rounded.Refresh, Hg.Lime) { tick++ }
+                ActionChip("Revisar", Icons.Rounded.Refresh, Hg.Lime) { tick++; TermuxSetup.recheck(ctx) }
             }
             Spacer(Modifier.height(10.dp))
             Check("Termux instalado (F-Droid o GitHub)", installed)
             Check("Permiso RUN_COMMAND concedido a HarkGit", perm)
+            Check("Termux listo (herramientas instaladas)", termuxStep == SetupStep.READY)
             Check("Sin optimización de batería", battery)
             Spacer(Modifier.height(10.dp))
-            Text("Pega esto una vez en Termux:", color = Hg.Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                TermuxBridge.SETUP_SNIPPET, color = Hg.Lime, fontFamily = Hg.Mono, fontSize = 11.sp, lineHeight = 16.sp,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Hg.Void.copy(alpha = .8f)).padding(12.dp),
-            )
-            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionChip("Copiar", Icons.Rounded.ContentCopy, Hg.Lime, filled = true) { ctx.copy(TermuxBridge.SETUP_SNIPPET) }
+                ActionChip(
+                    if (termuxStep == SetupStep.READY) "Actualizar Termux" else "Preparar Termux",
+                    Icons.Rounded.Build, Hg.Lime, filled = true,
+                ) { if (termuxStep == SetupStep.READY) TermuxSetup.runSetup(ctx) else TermuxSetup.open() }
                 ActionChip("Abrir Termux", Icons.Rounded.OpenInNew, Hg.Cyan, enabled = installed) { TermuxBridge.openTermux(ctx) }
-            }
-            if (!perm && installed) {
-                Spacer(Modifier.height(8.dp))
-                ActionChip("Dar permiso en Ajustes", Icons.Rounded.OpenInNew, Hg.Amber) {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
             }
             if (!battery) {
                 Spacer(Modifier.height(8.dp))
@@ -162,9 +165,25 @@ fun SettingsScreen() {
             }
         }
 
+        GlassCard(Modifier.fillMaxWidth(), accent = Hg.Cyan) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.SystemUpdate, null, tint = Hg.Cyan)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Actualizaciones", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                    Text("Versión instalada ${Updater.current}", color = Hg.Muted, fontSize = 12.sp, fontFamily = Hg.Mono)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionChip("Buscar actualización", Icons.Rounded.SystemUpdate, Hg.Cyan, filled = true) { Updater.check(manual = true) }
+                ActionChip("Revisar repos", Icons.Rounded.Refresh, Hg.Violet) { RepoWatcher.refresh() }
+            }
+        }
+
         GlassCard(Modifier.fillMaxWidth(), accent = Hg.Magenta) {
-            Text("HarkGit 0.1.1", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-            Text("Fundada por Abry junto a Hark. Tu teléfono, tus repos, tu servidor.", color = Hg.Muted, fontSize = 13.sp)
+            Text("HarkGit ${Updater.current}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("Construida por Hark y Lenoxlkz.", color = Hg.Muted, fontSize = 13.sp)
         }
     }
 }

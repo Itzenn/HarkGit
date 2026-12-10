@@ -22,6 +22,10 @@ data class Repo(
     val hasPages: Boolean,
 )
 
+data class CommitInfo(val sha: String, val message: String, val date: String)
+
+data class ReleaseInfo(val tag: String, val name: String, val notes: String, val apkUrl: String?, val apkSize: Long)
+
 class GitHubException(val code: Int, message: String) : IOException(message)
 
 object GitHubApi {
@@ -32,7 +36,7 @@ object GitHubApi {
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         c.setRequestProperty("User-Agent", "HarkGit-Android")
-        if (!token.isNullOrBlank()) c.setRequestProperty("Authorization", "Bearer $token")
+        if (!token.isNullOrBlank()) c.setRequestProperty("Authorization", authHeader(token))
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
         return c
@@ -53,8 +57,56 @@ object GitHubApi {
         }
     }
 
+    /** Tokens clásicos (ghp_, gho_…) usan el esquema "token"; los fine-grained, "Bearer". */
+    fun authHeader(token: String): String =
+        if (token.startsWith("github_pat_")) "Bearer $token" else "token $token"
+
+    fun tokenKind(token: String): String? = when {
+        token.startsWith("github_pat_") -> "Fine-grained"
+        Regex("^gh[pousr]_[A-Za-z0-9]{30,}$").matches(token) -> "Clásico"
+        Regex("^[a-f0-9]{40}$").matches(token) -> "Clásico (formato antiguo)"
+        else -> null
+    }
+
     suspend fun me(token: String): String = withContext(Dispatchers.IO) {
         JSONObject(getText("/user", token)).getString("login")
+    }
+
+    suspend fun latestCommit(fullName: String, branch: String, token: String?): CommitInfo = withContext(Dispatchers.IO) {
+        val o = JSONObject(getText("/repos/$fullName/commits/$branch", token))
+        val commit = o.getJSONObject("commit")
+        CommitInfo(
+            sha = o.getString("sha"),
+            message = commit.optString("message"),
+            date = commit.optJSONObject("committer")?.optString("date").orEmpty().take(10),
+        )
+    }
+
+    /** Lee un archivo del repo (texto) o null si no existe. */
+    suspend fun fileText(fullName: String, branch: String, path: String, token: String?): String? = withContext(Dispatchers.IO) {
+        val c = open("/repos/$fullName/contents/$path?ref=$branch", token)
+        c.setRequestProperty("Accept", "application/vnd.github.raw")
+        try {
+            if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null
+        } catch (_: Exception) { null } finally { c.disconnect() }
+    }
+
+    suspend fun rootFiles(fullName: String, branch: String, token: String?): List<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val arr = JSONArray(getText("/repos/$fullName/contents/?ref=$branch", token))
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun latestRelease(fullName: String): ReleaseInfo = withContext(Dispatchers.IO) {
+        val o = JSONObject(getText("/repos/$fullName/releases/latest", null))
+        val assets = o.optJSONArray("assets") ?: JSONArray()
+        var url: String? = null; var size = 0L
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            if (a.getString("name").endsWith(".apk")) { url = a.getString("browser_download_url"); size = a.optLong("size"); break }
+        }
+        ReleaseInfo(o.getString("tag_name"), o.optString("name"), o.optString("body"), url, size)
     }
 
     /** Con token: repos propios (incluye privados). Sin token: repos públicos del usuario indicado. */

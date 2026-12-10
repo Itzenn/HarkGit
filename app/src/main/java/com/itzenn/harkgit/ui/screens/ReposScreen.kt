@@ -65,7 +65,7 @@ fun guessType(r: Repo): ProjectType = when (r.language?.lowercase()) {
 fun ReposScreen(onDeploy: (Project) -> Unit) {
     val token by SecureStore.token.collectAsStateWithLifecycle()
     val login by SecureStore.login.collectAsStateWithLifecycle()
-    var user by rememberSaveable { mutableStateOf(login ?: "Itzenn") }
+    var user by rememberSaveable { mutableStateOf(login.orEmpty()) }
     var query by rememberSaveable { mutableStateOf("") }
     var repos by remember { mutableStateOf(RepoCache.list) }
     var loading by remember { mutableStateOf(false) }
@@ -79,7 +79,7 @@ fun ReposScreen(onDeploy: (Project) -> Unit) {
             .onFailure { error = it.message }
         loading = false
     }
-    LaunchedEffect(token) { if (repos.isEmpty()) load() }
+    LaunchedEffect(token) { if (token != null || user.isNotBlank()) load() else { repos = emptyList(); RepoCache.list = emptyList() } }
 
     val shown = repos.filter { query.isBlank() || it.fullName.contains(query, true) || it.description.contains(query, true) }
 
@@ -95,7 +95,7 @@ fun ReposScreen(onDeploy: (Project) -> Unit) {
             if (token == null) {
                 OutlinedTextField(
                     value = user, onValueChange = { user = it }, singleLine = true,
-                    label = { Text("Usuario de GitHub") }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Usuario de GitHub") }, placeholder = { Text("ej. octocat", color = Hg.Muted) }, modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { load() }),

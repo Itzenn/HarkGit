@@ -62,6 +62,7 @@ object Runtime {
     fun log(id: String, line: String) {
         val stamped = "${timeFmt.format(Date())}  $line"
         _logs.update { m -> m + (id to ((m[id] ?: emptyList()) + stamped).takeLast(500)) }
+        LiveTasks.line(id, line)
     }
 
     private fun logBlock(id: String, text: String) =
@@ -72,17 +73,28 @@ object Runtime {
     // ───────────────────────────── Ciclo de vida ─────────────────────────────
 
     fun start(p: Project) = scope.launch {
+        LiveTasks.begin(p.id, "Desplegando ${p.name}", "${p.repoFullName} @ ${p.branch} · ${p.type.label}")
         set(p.id) { it.copy(state = RunState.WORKING, message = "Sincronizando ${p.branch}…") }
         runCatching {
             when (p.type) {
                 ProjectType.STATIC -> startStatic(p)
                 else -> startInTermux(p)
             }
+        }.onSuccess {
+            val s = statusOf(p.id)
+            LiveTasks.finish(p.id, true, "En línea en ${s.localUrl ?: ":" + p.port}")
+            RepoWatcher.clear(p.id)
         }.onFailure { e ->
             log(p.id, "✖ ${e.message}")
             set(p.id) { it.copy(state = RunState.ERROR, message = e.message ?: "Error") }
+            LiveTasks.finish(p.id, false, e.message ?: "Error")
         }
         refreshNotification()
+    }
+
+    private fun saveSha(p: Project, sha: String?) {
+        if (sha.isNullOrBlank()) return
+        ProjectStore.get(p.id)?.let { ProjectStore.upsert(it.copy(deployedSha = sha)) }
     }
 
     fun stop(p: Project) = scope.launch {
@@ -145,6 +157,7 @@ object Runtime {
         log(p.id, "⇣ descargando ${p.repoFullName}@${p.branch}")
         val sha = GitHubApi.downloadSnapshot(p.repoFullName, p.branch, SecureStore.token.value, dir)
         log(p.id, "✔ snapshot ${sha ?: ""} listo")
+        saveSha(p, sha)
         val root = if (p.root.isBlank()) dir else File(dir, p.root.trim('/'))
         if (!File(root, "index.html").exists()) log(p.id, "⚠ no hay index.html en /${p.root}")
         servers.remove(p.id)?.stop()
@@ -169,9 +182,13 @@ object Runtime {
 
     private suspend fun startInTermux(p: Project) {
         log(p.id, "⇢ enviando a Termux…")
-        val r = termux(p.id, startScript(p), timeoutMs = 30 * 60_000L)
-        logBlock(p.id, r.stdout)
-        logBlock(p.id, r.stderr)
+        val r = TermuxBridge.run(app, startScript(p), timeoutMs = 30 * 60_000L, live = { log(p.id, it) })
+        if (!r.streamed) {
+            logBlock(p.id, r.stdout)
+            logBlock(p.id, r.stderr)
+        }
+        r.internalError?.let { log(p.id, "✖ $it") }
+        saveSha(p, Regex("● commit (\\w+)").find(r.stdout)?.groupValues?.get(1))
         when {
             r.internalError != null -> throw IllegalStateException(r.internalError)
             r.stdout.contains("HG_RUNNING") -> set(p.id) {
@@ -195,17 +212,24 @@ object Runtime {
     // ───────────────────────────── Túnel público ─────────────────────────────
 
     fun startTunnel(p: Project) = scope.launch {
+        LiveTasks.begin(p.id, "Túnel público", "${p.name} · puerto ${p.port}")
         log(p.id, "☁ abriendo túnel Cloudflare…")
-        val r = TermuxBridge.run(app, tunnelScript(p), timeoutMs = 60_000)
+        val r = TermuxBridge.run(app, tunnelScript(p), timeoutMs = 60_000, live = { log(p.id, it) })
+        if (!r.streamed) logBlock(p.id, r.stdout + "\n" + r.stderr)
         val url = Regex("HG_URL (\\S+)").find(r.stdout)?.groupValues?.get(1)
         when {
-            r.internalError != null -> log(p.id, "✖ ${r.internalError}")
+            r.internalError != null -> {
+                log(p.id, "✖ ${r.internalError}"); LiveTasks.finish(p.id, false, r.internalError)
+            }
             url != null -> {
                 log(p.id, "🌍 público: $url")
                 set(p.id) { it.copy(publicUrl = url) }
+                LiveTasks.finish(p.id, true, url)
             }
-            r.stdout.contains("HG_NO_CLOUDFLARED") -> log(p.id, "✖ instala cloudflared: pkg install cloudflared")
-            else -> logBlock(p.id, r.stdout + "\n" + r.stderr)
+            r.stdout.contains("HG_NO_CLOUDFLARED") -> {
+                log(p.id, "✖ falta cloudflared"); LiveTasks.finish(p.id, false, "Falta cloudflared: usa Preparar Termux en Ajustes")
+            }
+            else -> LiveTasks.finish(p.id, false, "No se obtuvo la URL del túnel")
         }
     }
 
@@ -257,7 +281,7 @@ object Runtime {
             ${installBlock(p)}
             echo ${q("▶ " + p.startCmd + "  (PORT=" + p.port + ")")}
             export PORT=${p.port}
-            setsid nohup bash -lc ${q(p.startCmd)} > .harkgit.log 2>&1 < /dev/null &
+            setsid nohup bash -lc ${q(p.startCmd)} > .harkgit.log 2>&1 < /dev/null 3>&- &
             echo ${'$'}! > .harkgit.pid
             sleep 3
             if kill -0 "${'$'}(cat .harkgit.pid)" 2>/dev/null; then
@@ -269,16 +293,28 @@ object Runtime {
     }
 
     /** Verifica que el runtime exista en Termux; si falta, intenta instalarlo con pkg. */
+    /**
+     * Verifica que el runtime exista y funcione en Termux. Si falta lo instala; si está roto
+     * (por ejemplo "CANNOT LINK EXECUTABLE" tras una actualización a medias) hace pkg upgrade.
+     */
     private fun preflight(p: Project): String {
         val (bin, pkg) = when (p.type) {
-            ProjectType.NODE -> "npm" to "nodejs-lts"
+            ProjectType.NODE -> "node" to "nodejs-lts"
             ProjectType.PYTHON -> "python" to "python"
             ProjectType.STATIC -> return "true"
         }
-        return "if ! command -v $bin >/dev/null 2>&1; then echo \"⚙ $bin no está en Termux, instalando $pkg…\"; " +
-            "yes | pkg install -y $pkg > .harkgit.pkg.log 2>&1 || tail -n 15 .harkgit.pkg.log; fi; " +
-            "command -v $bin >/dev/null 2>&1 || { echo \"HG_NO_RUNTIME $bin\"; exit 4; }; " +
-            "echo \"● $bin ${'$'}($bin --version 2>&1 | head -n 1)\""
+        val d = "${'$'}"
+        return """
+            hg_ok() { v=$d($bin --version 2>&1 | head -n 1); [ -n "${d}v" ] && ! echo "${d}v" | grep -qi 'cannot link\|not found'; }
+            if ! hg_ok; then
+              echo "⚙ $bin no funciona en Termux (${d}v). Reparando: pkg upgrade + $pkg…"
+              export DEBIAN_FRONTEND=noninteractive
+              yes | pkg upgrade -y -o Dpkg::Options::=--force-confnew 2>&1 | tail -n 5
+              yes | pkg install -y $pkg 2>&1 | tail -n 5
+            fi
+            hg_ok || { echo "HG_NO_RUNTIME $bin"; exit 4; }
+            echo "● $bin ${d}v"
+        """.trimIndent().replace("\n", "\n            ")
     }
 
     private fun installBlock(p: Project): String {
@@ -305,7 +341,7 @@ object Runtime {
         mkdir -p "${'$'}HOME/harkgit"
         L="${'$'}HOME/harkgit/.tunnel-${p.slug}.log"; PF="${'$'}HOME/harkgit/.tunnel-${p.slug}.pid"
         [ -f "${'$'}PF" ] && kill "${'$'}(cat "${'$'}PF")" 2>/dev/null
-        setsid nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:${p.port} > "${'$'}L" 2>&1 < /dev/null &
+        setsid nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:${p.port} > "${'$'}L" 2>&1 < /dev/null 3>&- &
         echo ${'$'}! > "${'$'}PF"
         for i in ${'$'}(seq 1 30); do
           U=${'$'}(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "${'$'}L" | head -1)

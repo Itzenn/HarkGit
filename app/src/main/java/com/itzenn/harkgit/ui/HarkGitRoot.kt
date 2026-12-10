@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,11 +54,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.itzenn.harkgit.data.Project
 import com.itzenn.harkgit.data.ProjectStore
 import com.itzenn.harkgit.host.Runtime
 import com.itzenn.harkgit.termux.TermuxBridge
 import com.itzenn.harkgit.ui.components.AuroraBackground
+import com.itzenn.harkgit.host.LiveTasks
+import com.itzenn.harkgit.host.TermuxSetup
+import com.itzenn.harkgit.host.Updater
+import com.itzenn.harkgit.ui.screens.LiveTaskMini
+import com.itzenn.harkgit.ui.screens.LiveTaskSheet
+import com.itzenn.harkgit.ui.screens.TermuxSetupSheet
+import com.itzenn.harkgit.ui.screens.UpdateDialog
 import com.itzenn.harkgit.ui.screens.ConsoleScreen
 import com.itzenn.harkgit.ui.screens.NewProjectSheet
 import com.itzenn.harkgit.ui.screens.ProjectDetailScreen
@@ -89,7 +98,13 @@ fun HarkGitRoot() {
         }
         if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray())
         ProjectStore.projects.value.forEach { Runtime.probe(it) }
+        TermuxSetup.recheck(ctx)
+        Updater.check(manual = false)
     }
+    val liveTask by LiveTasks.task.collectAsStateWithLifecycle()
+    val liveVisible by LiveTasks.visible.collectAsStateWithLifecycle()
+    val setupOpen by TermuxSetup.sheet.collectAsStateWithLifecycle()
+    val updateOpen by Updater.dialog.collectAsStateWithLifecycle()
 
     BackHandler(enabled = detailId != null || tab != Tab.PROJECTS) {
         if (detailId != null) detailId = null else tab = Tab.PROJECTS
@@ -117,14 +132,23 @@ fun HarkGitRoot() {
                 }
             }
 
-            if (detailId == null) {
-                FloatingNav(
-                    current = tab, onSelect = { tab = it },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
-                )
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val t = liveTask
+                if (t != null && !liveVisible) {
+                    LiveTaskMini(t)
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (detailId == null) FloatingNav(current = tab, onSelect = { tab = it })
             }
         }
     }
+
+    liveTask?.let { if (liveVisible) LiveTaskSheet(it) }
+    if (setupOpen) TermuxSetupSheet()
+    if (updateOpen) UpdateDialog()
 
     if (showNew) {
         NewProjectSheet(

@@ -12,16 +12,33 @@ android {
         applicationId = "com.itzenn.harkgit"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
+    }
+
+    // Una sola firma estable para debug y release: así el actualizador puede
+    // instalar versiones nuevas encima. Si existen los secrets HARKGIT_* en CI se usan esos.
+    signingConfigs {
+        create("harkgit") {
+            val envStore = System.getenv("HARKGIT_KEYSTORE_FILE")
+            storeFile = if (!envStore.isNullOrBlank() && file(envStore).exists()) file(envStore)
+                else rootProject.file("signing/harkgit.jks")
+            storePassword = System.getenv("HARKGIT_KEYSTORE_PASSWORD")?.ifBlank { null } ?: "harkgit-release"
+            keyAlias = System.getenv("HARKGIT_KEY_ALIAS")?.ifBlank { null } ?: "harkgit"
+            keyPassword = System.getenv("HARKGIT_KEY_PASSWORD")?.ifBlank { null } ?: "harkgit-release"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("harkgit")
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Firmado con la clave debug para que el APK de release se pueda instalar desde CI.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("harkgit")
         }
     }
 
@@ -34,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")

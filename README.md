@@ -2,7 +2,7 @@
 
 **Cliente self-hosted para tus repos, directo desde Android.** Elige un repo de GitHub y sírvelo desde tu teléfono: sitios estáticos, apps Node.js y bots o apps Python, con túnel público en un toque y una consola nativa conectada a Termux.
 
-Fundada por Abry junto a Hark.
+Construida por Hark y Lenoxlkz.
 
 ## Qué hace (Fase 1)
 
@@ -15,16 +15,16 @@ Fundada por Abry junto a Hark.
 | Siempre vivo | Servicio en primer plano + wakelock, y `termux-wake-lock` en Termux. |
 | Repos privados | Token personal de GitHub guardado cifrado (Android Keystore). |
 
-## Preparar Termux (una sola vez)
+## Preparar Termux
 
 1. Instala Termux desde F-Droid o GitHub (la de Play Store no sirve).
-2. Pega en Termux:
+2. En HarkGit toca **Preparar Termux**: pide el permiso, y la única vez que entras a Termux es para pegar esta línea (Termux no acepta órdenes de otras apps hasta que tú lo activas):
 
 ```sh
-pkg update -y && pkg install -y git python cloudflared && (command -v node >/dev/null || pkg install -y nodejs-lts) && mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings
+mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings
 ```
 
-3. En HarkGit, acepta el permiso **Ejecutar comandos en Termux** y quita la optimización de batería (Ajustes → Puente Termux).
+3. Vuelve a HarkGit: hace `pkg upgrade` e instala git, Node.js LTS, Python y cloudflared solo, mostrando cada línea en vivo.
 
 ## Tu app debe escuchar en `$PORT`
 
@@ -37,6 +37,13 @@ app.listen(process.env.PORT || 3000, "0.0.0.0")
 # Python
 port = int(os.environ.get("PORT", 8000))
 ```
+
+## Releases y actualizaciones
+
+- Cada tag `vX.Y.Z` publica un APK de producción firmado en **Releases**.
+- HarkGit revisa la última release al abrirse y ofrece descargarla e instalarla con progreso.
+- Las compilaciones de CI (`-dev`) se instalan aparte (`com.itzenn.harkgit.dev`) para no pisar la de producción.
+- La clave de firma está en `signing/`; si defines los secrets `HARKGIT_KEYSTORE_B64`, `HARKGIT_KEYSTORE_PASSWORD`, `HARKGIT_KEY_ALIAS` y `HARKGIT_KEY_PASSWORD`, Release usa esos.
 
 ## Compilar
 

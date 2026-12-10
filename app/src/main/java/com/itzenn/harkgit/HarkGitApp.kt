@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.itzenn.harkgit.data.ProjectStore
 import com.itzenn.harkgit.data.SecureStore
+import com.itzenn.harkgit.host.RepoWatcher
 import com.itzenn.harkgit.host.Runtime
 
 class HarkGitApp : Application() {
@@ -19,6 +20,7 @@ class HarkGitApp : Application() {
         SecureStore.init(this)
         ProjectStore.init(this)
         Runtime.init(this)
+        RepoWatcher.init(this)
     }
 
     companion object {
