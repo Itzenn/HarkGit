@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a publicar (ej. v0.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Clave de firma desde secrets (opcional)
+        env:
+          KEYSTORE_B64: ${{ secrets.HARKGIT_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "HARKGIT_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Compilar APK de producción
+        env:
+          HARKGIT_KEYSTORE_PASSWORD: ${{ secrets.HARKGIT_KEYSTORE_PASSWORD }}
+          HARKGIT_KEY_ALIAS: ${{ secrets.HARKGIT_KEY_ALIAS }}
+          HARKGIT_KEY_PASSWORD: ${{ secrets.HARKGIT_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --stacktrace
+      - name: Preparar artefacto
+        id: apk
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          cp app/build/outputs/apk/release/app-release.apk "HarkGit-$TAG.apk"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: HarkGit ${{ steps.apk.outputs.tag }}
+          body_path: CHANGELOG-latest.md
+          files: HarkGit-${{ steps.apk.outputs.tag }}.apk
+          make_latest: true
