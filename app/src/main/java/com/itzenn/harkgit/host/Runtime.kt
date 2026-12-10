@@ -169,7 +169,7 @@ object Runtime {
 
     private suspend fun startInTermux(p: Project) {
         log(p.id, "⇢ enviando a Termux…")
-        val r = termux(p.id, startScript(p))
+        val r = termux(p.id, startScript(p), timeoutMs = 30 * 60_000L)
         logBlock(p.id, r.stdout)
         logBlock(p.id, r.stderr)
         when {
@@ -177,13 +177,17 @@ object Runtime {
             r.stdout.contains("HG_RUNNING") -> set(p.id) {
                 it.copy(state = RunState.RUNNING, message = "En ejecución", localUrl = "http://127.0.0.1:${p.port}")
             }
-            r.stdout.contains("HG_DIED") -> throw IllegalStateException("El proceso terminó al iniciar")
+            r.stdout.contains("HG_NO_RUNTIME") -> throw IllegalStateException(
+                "Falta ${if (p.type == ProjectType.NODE) "Node.js" else "Python"} en Termux: ejecuta el comando de preparación de Ajustes"
+            )
+            r.stdout.contains("HG_INSTALL_FAILED") -> throw IllegalStateException("Falló la instalación de dependencias (revisa el registro)")
+            r.stdout.contains("HG_DIED") -> throw IllegalStateException("El proceso terminó al iniciar (revisa el comando de inicio)")
             else -> throw IllegalStateException("Falló con código ${r.exitCode}")
         }
     }
 
-    private suspend fun termux(id: String, script: String): CommandResult {
-        val r = TermuxBridge.run(app, script)
+    private suspend fun termux(id: String, script: String, timeoutMs: Long = 10 * 60_000L): CommandResult {
+        val r = TermuxBridge.run(app, script, timeoutMs = timeoutMs)
         if (r.internalError != null) log(id, "✖ ${r.internalError}")
         return r
     }
@@ -244,6 +248,8 @@ object Runtime {
             fi
             cd "${'$'}D"
             echo "● commit ${'$'}(git rev-parse --short HEAD)"
+            ${preflight(p)}
+            if [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env; echo "⚙ .env creado desde .env.example"; fi
             if [ -f .harkgit.pid ] && kill -0 "${'$'}(cat .harkgit.pid)" 2>/dev/null; then
               kill -TERM -- -"${'$'}(cat .harkgit.pid)" 2>/dev/null || kill "${'$'}(cat .harkgit.pid)" 2>/dev/null || true
               sleep 1
@@ -260,6 +266,19 @@ object Runtime {
               echo "HG_DIED"; tail -n 30 .harkgit.log; exit 3
             fi
         """.trimIndent()
+    }
+
+    /** Verifica que el runtime exista en Termux; si falta, intenta instalarlo con pkg. */
+    private fun preflight(p: Project): String {
+        val (bin, pkg) = when (p.type) {
+            ProjectType.NODE -> "npm" to "nodejs-lts"
+            ProjectType.PYTHON -> "python" to "python"
+            ProjectType.STATIC -> return "true"
+        }
+        return "if ! command -v $bin >/dev/null 2>&1; then echo \"⚙ $bin no está en Termux, instalando $pkg…\"; " +
+            "yes | pkg install -y $pkg > .harkgit.pkg.log 2>&1 || tail -n 15 .harkgit.pkg.log; fi; " +
+            "command -v $bin >/dev/null 2>&1 || { echo \"HG_NO_RUNTIME $bin\"; exit 4; }; " +
+            "echo \"● $bin ${'$'}($bin --version 2>&1 | head -n 1)\""
     }
 
     private fun installBlock(p: Project): String {

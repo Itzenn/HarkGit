@@ -11,8 +11,8 @@ enum class ProjectType(val label: String, val defaultPort: Int) {
     val defaultInstall: String
         get() = when (this) {
             STATIC -> ""
-            NODE -> "[ -f package.json ] && npm install --omit=dev || true"
-            PYTHON -> "[ -f requirements.txt ] && pip install -r requirements.txt || true"
+            NODE -> "npm install && npm run build --if-present"
+            PYTHON -> "if [ -f requirements.txt ]; then pip install -r requirements.txt; fi"
         }
 
     val defaultStart: String
@@ -50,6 +50,12 @@ data class Project(
         .put("createdAt", createdAt)
 
     companion object {
+        /** Comandos por defecto de la 0.1.0 que ocultaban errores; se migran solos. */
+        private val LEGACY_INSTALL = setOf(
+            "[ -f package.json ] && npm install --omit=dev || true",
+            "[ -f requirements.txt ] && pip install -r requirements.txt || true",
+        )
+
         fun fromJson(o: JSONObject): Project {
             val type = runCatching { ProjectType.valueOf(o.getString("type")) }.getOrDefault(ProjectType.STATIC)
             return Project(
@@ -59,7 +65,7 @@ data class Project(
                 branch = o.optString("branch", "main"),
                 type = type,
                 port = o.optInt("port", type.defaultPort),
-                installCmd = o.optString("install", type.defaultInstall),
+                installCmd = o.optString("install", type.defaultInstall).let { if (it in LEGACY_INSTALL) type.defaultInstall else it },
                 startCmd = o.optString("start", type.defaultStart),
                 root = o.optString("root", ""),
                 isPrivate = o.optBoolean("private", false),

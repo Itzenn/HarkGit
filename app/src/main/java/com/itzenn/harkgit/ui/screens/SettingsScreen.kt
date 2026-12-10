@@ -163,7 +163,7 @@ fun SettingsScreen() {
         }
 
         GlassCard(Modifier.fillMaxWidth(), accent = Hg.Magenta) {
-            Text("HarkGit 0.1.0", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("HarkGit 0.1.1", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
             Text("Fundada por Abry junto a Hark. Tu teléfono, tus repos, tu servidor.", color = Hg.Muted, fontSize = 13.sp)
         }
     }

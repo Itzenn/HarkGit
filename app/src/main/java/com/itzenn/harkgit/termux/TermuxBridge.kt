@@ -107,7 +107,8 @@ object TermuxBridge {
 
     /** Comando de preparación que el usuario pega una vez en Termux. */
     const val SETUP_SNIPPET =
-        "pkg update -y && pkg install -y git nodejs python cloudflared && " +
+        "pkg update -y && pkg install -y git python cloudflared && " +
+            "(command -v node >/dev/null || pkg install -y nodejs-lts) && " +
             "mkdir -p ~/.termux && grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null " +
             "|| echo 'allow-external-apps=true' >> ~/.termux/termux.properties; termux-reload-settings; " +
             "echo 'HarkGit listo ✔'"

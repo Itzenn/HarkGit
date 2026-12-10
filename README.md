@@ -21,7 +21,7 @@ Fundada por Abry junto a Hark.
 2. Pega en Termux:
 
 ```sh
-pkg update -y && pkg install -y git nodejs python cloudflared && mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings
+pkg update -y && pkg install -y git python cloudflared && (command -v node >/dev/null || pkg install -y nodejs-lts) && mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings
 ```
 
 3. En HarkGit, acepta el permiso **Ejecutar comandos en Termux** y quita la optimización de batería (Ajustes → Puente Termux).
