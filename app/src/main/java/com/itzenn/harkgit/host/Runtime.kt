@@ -305,6 +305,9 @@ object Runtime {
         }
         val d = "${'$'}"
         return """
+            mkdir -p "${d}PREFIX/etc/apt/apt.conf.d"
+            printf '%s\n' 'APT::Get::Assume-Yes "true";' 'Dpkg::Options { "--force-confdef"; "--force-confnew"; };' > "${d}PREFIX/etc/apt/apt.conf.d/99harkgit"
+            export DEBIAN_FRONTEND=noninteractive
             hg_ok() { v=$d($bin --version 2>&1 | head -n 1); [ -n "${d}v" ] && ! echo "${d}v" | grep -qi 'cannot link\|not found'; }
             if ! hg_ok; then
               echo "⚙ $bin no funciona en Termux (${d}v). Reparando: pkg upgrade + $pkg…"
@@ -319,8 +322,22 @@ object Runtime {
 
     private fun installBlock(p: Project): String {
         if (p.installCmd.isBlank()) return "true"
-        return "echo ${q("⚙ " + p.installCmd)}; ( ${p.installCmd} ) > .harkgit.install.log 2>&1 || " +
-            "{ tail -n 30 .harkgit.install.log; echo HG_INSTALL_FAILED; exit 2; }; tail -n 6 .harkgit.install.log"
+        val d = "${'$'}"
+        return """
+            hg_install() { ( ${p.installCmd} ) 2>&1 | tee .harkgit.install.log; return $d{PIPESTATUS[0]}; }
+            echo ${q("⚙ " + p.installCmd)}
+            if ! hg_install; then
+              if grep -qi 'cannot link\|dpkg was interrupted\|error processing package\|returned an error code' .harkgit.install.log; then
+                echo "⚙ Termux tiene paquetes a medias. Reparando (dpkg --configure -a + pkg upgrade) y reintentando…"
+                dpkg --configure -a 2>&1 | tail -n 5
+                pkg upgrade -y 2>&1 | tail -n 10
+                hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
+              else
+                echo "✖ El comando de instalación terminó con error: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2
+              fi
+            fi
+            echo "✔ dependencias listas"
+        """.trimIndent().replace("\n", "\n            ")
     }
 
     private fun stopScript(p: Project) = """

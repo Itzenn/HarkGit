@@ -15,6 +15,10 @@ import kotlin.concurrent.thread
 object LiveLog {
     private val token = UUID.randomUUID().toString().replace("-", "").take(16)
     private val sinks = ConcurrentHashMap<String, (String) -> Unit>()
+    private val counts = ConcurrentHashMap<String, Int>()
+
+    /** Líneas recibidas en vivo por un canal. */
+    fun received(channel: String): Int = counts[channel] ?: 0
     @Volatile private var server: ServerSocket? = null
 
     @Synchronized
@@ -42,7 +46,10 @@ object LiveLog {
         val channel = parts[2]
         while (true) {
             val line = readLine(input) ?: break
-            if (line.isNotBlank()) sinks[channel]?.invoke(line)
+            if (line.isNotBlank()) {
+                counts.merge(channel, 1, Int::plus)
+                sinks[channel]?.invoke(line)
+            }
         }
     }
 
@@ -63,7 +70,7 @@ object LiveLog {
     }
 
     fun open(channel: String, sink: (String) -> Unit) { sinks[channel] = sink }
-    fun close(channel: String) { sinks.remove(channel) }
+    fun close(channel: String) { sinks.remove(channel); counts.remove(channel) }
 
     /**
      * Prefijo bash que conecta la salida del script al socket. Si no se puede conectar,
@@ -72,6 +79,9 @@ object LiveLog {
     fun prelude(channel: String): String {
         val port = runCatching { ensure() }.getOrNull() ?: return ""
         return "if exec 3<>/dev/tcp/127.0.0.1/$port 2>/dev/null; then " +
-            "printf 'HG %s %s\\n' $token $channel >&3; exec > >(tee /dev/fd/3) 2>&1; echo HG_LIVE; fi"
+            "printf 'HG %s %s\\n' $token $channel >&3; " +
+            // Un socket no se puede abrir por /dev/fd/N en Android: se escribe con cat al fd 3 heredado.
+            "HG_TP=; tee -p /dev/null </dev/null >/dev/null 2>&1 && HG_TP=-p; " +
+            "exec > >(tee ${'$'}HG_TP >(cat >&3 2>/dev/null) 2>/dev/null) 2>&1; echo HG_LIVE; fi"
     }
 }

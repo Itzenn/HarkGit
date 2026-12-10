@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.itzenn.harkgit.ui.components.navClearance
 import com.itzenn.harkgit.termux.Console
 import com.itzenn.harkgit.termux.ConsoleEntry
 import com.itzenn.harkgit.termux.ShellTarget
@@ -71,6 +72,7 @@ private val quick = listOf(
 )
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun ConsoleScreen() {
     val ctx = LocalContext.current
     val entries by Console.entries.collectAsStateWithLifecycle()
@@ -84,7 +86,9 @@ fun ConsoleScreen() {
     }
     fun send() { Console.submit(ctx, target, input); input = ""; histIdx = -1 }
 
-    Column(Modifier.fillMaxSize().imePadding().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp)) {
+    val imeOpen = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val bottom = if (imeOpen) 8.dp else navClearance()
+    Column(Modifier.fillMaxSize().imePadding().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 SectionLabel("consola nativa")

@@ -56,6 +56,7 @@ import com.itzenn.harkgit.host.RepoWatcher
 import com.itzenn.harkgit.host.Runtime
 import com.itzenn.harkgit.host.SetupStep
 import com.itzenn.harkgit.host.TermuxSetup
+import com.itzenn.harkgit.ui.components.navClearance
 import com.itzenn.harkgit.ui.components.GlassCard
 import com.itzenn.harkgit.ui.components.GradientTitle
 import com.itzenn.harkgit.ui.components.Pill
@@ -79,7 +80,7 @@ fun ProjectsScreen(onOpen: (Project) -> Unit, onNew: () -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
         state = rememberLazyListState(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = navClearance()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {

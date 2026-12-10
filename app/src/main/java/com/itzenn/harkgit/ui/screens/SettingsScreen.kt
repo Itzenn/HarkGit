@@ -55,6 +55,7 @@ import com.itzenn.harkgit.host.SetupStep
 import com.itzenn.harkgit.host.TermuxSetup
 import com.itzenn.harkgit.host.Updater
 import com.itzenn.harkgit.termux.TermuxBridge
+import com.itzenn.harkgit.ui.components.navClearance
 import com.itzenn.harkgit.ui.components.GlassCard
 import com.itzenn.harkgit.ui.components.GradientTitle
 import com.itzenn.harkgit.ui.theme.Hg
@@ -79,7 +80,7 @@ fun SettingsScreen() {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 120.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = navClearance()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SectionLabel("configuración")
