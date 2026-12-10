@@ -320,11 +320,17 @@ object Runtime {
         """.trimIndent().replace("\n", "\n            ")
     }
 
+    /** El comando del usuario viaja en base64 y se ejecuta desde un archivo: así nada de lo que escriba rompe el script. */
+    private fun b64(text: String) = android.util.Base64.encodeToString(
+        ("set -e\n" + text.replace("\r", "") + "\n").toByteArray(), android.util.Base64.NO_WRAP,
+    )
+
     private fun installBlock(p: Project): String {
         if (p.installCmd.isBlank()) return "true"
         val d = "${'$'}"
         return """
-            hg_install() { ( ${p.installCmd} ) 2>&1 | tee .harkgit.install.log; return $d{PIPESTATUS[0]}; }
+            echo ${b64(p.installCmd)} | base64 -d > .harkgit.install.sh
+            hg_install() { bash .harkgit.install.sh 2>&1 | tee .harkgit.install.log; return $d{PIPESTATUS[0]}; }
             echo ${q("⚙ " + p.installCmd)}
             if ! hg_install; then
               if grep -qi 'cannot link\|dpkg was interrupted\|error processing package\|returned an error code' .harkgit.install.log; then
