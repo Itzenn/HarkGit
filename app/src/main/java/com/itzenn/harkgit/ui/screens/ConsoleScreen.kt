@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +88,7 @@ fun ConsoleScreen() {
     }
     fun send() { Console.submit(ctx, target, input); input = ""; histIdx = -1 }
 
-    val imeOpen = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val imeOpen = WindowInsets.isImeVisible
     val bottom = if (imeOpen) 8.dp else navClearance()
     Column(Modifier.fillMaxSize().imePadding().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
