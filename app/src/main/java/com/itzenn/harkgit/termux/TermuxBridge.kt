@@ -1,0 +1,135 @@
+package com.itzenn.harkgit.termux
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+data class CommandResult(
+    val stdout: String,
+    val stderr: String,
+    val exitCode: Int,
+    /** Error interno de Termux (por ejemplo, allow-external-apps desactivado). */
+    val internalError: String? = null,
+) {
+    val ok get() = internalError == null && exitCode == 0
+}
+
+/**
+ * Puente con Termux usando su RunCommandService.
+ * Requiere en Termux: `allow-external-apps=true` en ~/.termux/termux.properties
+ * y que HarkGit tenga el permiso com.termux.permission.RUN_COMMAND.
+ */
+object TermuxBridge {
+    const val PACKAGE = "com.termux"
+    const val PERMISSION = "com.termux.permission.RUN_COMMAND"
+    const val HOME = "/data/data/com.termux/files/home"
+    const val BASH = "/data/data/com.termux/files/usr/bin/bash"
+
+    private const val SERVICE = "com.termux.app.RunCommandService"
+    private const val ACTION = "com.termux.RUN_COMMAND"
+    private const val EXTRA_PATH = "com.termux.RUN_COMMAND_PATH"
+    private const val EXTRA_ARGS = "com.termux.RUN_COMMAND_ARGUMENTS"
+    private const val EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR"
+    private const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
+    private const val EXTRA_SESSION_ACTION = "com.termux.RUN_COMMAND_SESSION_ACTION"
+    private const val EXTRA_LABEL = "com.termux.RUN_COMMAND_COMMAND_LABEL"
+    private const val EXTRA_PENDING = "com.termux.RUN_COMMAND_PENDING_INTENT"
+
+    internal const val EXTRA_CALL_ID = "harkgit.call_id"
+
+    private val counter = AtomicInteger(1)
+    internal val pending = ConcurrentHashMap<Int, CompletableDeferred<CommandResult>>()
+
+    fun isInstalled(ctx: Context): Boolean = runCatching {
+        ctx.packageManager.getPackageInfo(PACKAGE, 0); true
+    }.getOrDefault(false)
+
+    fun hasPermission(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /** Ejecuta [script] con bash dentro de Termux, en segundo plano, y espera el resultado. */
+    suspend fun run(
+        ctx: Context,
+        script: String,
+        workdir: String = HOME,
+        label: String = "HarkGit",
+        timeoutMs: Long = 10 * 60_000L,
+    ): CommandResult {
+        if (!isInstalled(ctx)) return CommandResult("", "", -1, "Termux no está instalado")
+        if (!hasPermission(ctx)) return CommandResult("", "", -1, "Falta el permiso RUN_COMMAND de Termux")
+
+        val id = counter.getAndIncrement()
+        val deferred = CompletableDeferred<CommandResult>()
+        pending[id] = deferred
+
+        val resultIntent = Intent(ctx, TermuxResultReceiver::class.java).putExtra(EXTRA_CALL_ID, id)
+        val flags = PendingIntent.FLAG_ONE_SHOT or
+            (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        val pi = PendingIntent.getBroadcast(ctx, id, resultIntent, flags)
+
+        val intent = Intent(ACTION).apply {
+            setClassName(PACKAGE, SERVICE)
+            putExtra(EXTRA_PATH, BASH)
+            putExtra(EXTRA_ARGS, arrayOf("-lc", script))
+            putExtra(EXTRA_WORKDIR, workdir)
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_SESSION_ACTION, "0")
+            putExtra(EXTRA_LABEL, label)
+            putExtra(EXTRA_PENDING, pi)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
+        } catch (t: Throwable) {
+            pending.remove(id)
+            return CommandResult("", "", -1, "No se pudo contactar a Termux: ${t.message}")
+        }
+        val res = withTimeoutOrNull(timeoutMs) { deferred.await() }
+        pending.remove(id)
+        return res ?: CommandResult("", "", -1, "Termux no respondió (¿allow-external-apps=true?)")
+    }
+
+    /** Abre Termux en primer plano para que el usuario vea o instale cosas. */
+    fun openTermux(ctx: Context) {
+        ctx.packageManager.getLaunchIntentForPackage(PACKAGE)?.let {
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(it)
+        }
+    }
+
+    /** Comando de preparación que el usuario pega una vez en Termux. */
+    const val SETUP_SNIPPET =
+        "pkg update -y && pkg install -y git nodejs python cloudflared && " +
+            "mkdir -p ~/.termux && grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null " +
+            "|| echo 'allow-external-apps=true' >> ~/.termux/termux.properties; termux-reload-settings; " +
+            "echo 'HarkGit listo ✔'"
+}
+
+class TermuxResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(TermuxBridge.EXTRA_CALL_ID, -1)
+        val bundle: Bundle? = intent.getBundleExtra("result")
+        val res = if (bundle == null) {
+            CommandResult("", "", -1, "Respuesta vacía de Termux")
+        } else {
+            val err = bundle.getInt("err", -1)
+            val errmsg = bundle.getString("errmsg")
+            CommandResult(
+                stdout = bundle.getString("stdout").orEmpty(),
+                stderr = bundle.getString("stderr").orEmpty(),
+                exitCode = bundle.getInt("exitCode", -1),
+                // err == -1 significa "sin error" en Termux (Activity.RESULT_OK)
+                internalError = if (err != -1 && !errmsg.isNullOrBlank()) errmsg else null,
+            )
+        }
+        TermuxBridge.pending[id]?.complete(res)
+    }
+}
