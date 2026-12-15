@@ -80,12 +80,12 @@ object Runtime {
         set(p.id) { it.copy(state = RunState.ERROR, message = "Cancelado") }
         scope.launch {
             runCatching {
-                TermuxBridge.run(app, ""${'"'}
+                TermuxBridge.run(app, """
                     kt() { for c in ${'$'}(pgrep -P "${'$'}1" 2>/dev/null); do kt "${'$'}c"; done; kill -TERM "${'$'}1" 2>/dev/null; }
                     PF="${'$'}HOME/harkgit/.deploy-${p.slug}.pid"
                     [ -f "${'$'}PF" ] && kt "${'$'}(cat "${'$'}PF")"; rm -f "${'$'}PF"
                     pkill -f "harkgit/${p.slug}/.harkgit.install.sh" 2>/dev/null; echo ok
-                ""${'"'}.trimIndent(), timeoutMs = 20_000)
+                """.trimIndent(), timeoutMs = 20_000)
             }
             refreshNotification()
         }
