@@ -330,6 +330,8 @@ object Runtime {
         val d = "${'$'}"
         return """
             echo ${b64(p.installCmd)} | base64 -d > .harkgit.install.sh
+            # npm 12 bloquea dependencias git/URL por defecto (EALLOWGIT); bots como Baileys las necesitan.
+            export npm_config_allow_git=all npm_config_allow_remote=all
             hg_install() { bash .harkgit.install.sh 2>&1 | tee .harkgit.install.log; return $d{PIPESTATUS[0]}; }
             echo ${q("⚙ " + p.installCmd)}
             if ! hg_install; then

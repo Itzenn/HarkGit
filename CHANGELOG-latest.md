@@ -1,3 +1,3 @@
-## HarkGit 0.2.2
+## HarkGit 0.2.3
 
-- Arreglado: un comando de instalación con paréntesis, comentarios o varias líneas rompía el script ("syntax error near unexpected token"). Ahora se ejecuta desde un archivo, tal cual lo escribes.
+- Arreglado: npm 12 rechazaba dependencias de GitHub ("Refusing to fetch", EALLOWGIT), lo que rompía bots con Baileys. HarkGit ahora las permite durante la instalación.
