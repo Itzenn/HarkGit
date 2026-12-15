@@ -12,8 +12,8 @@ android {
         applicationId = "com.itzenn.harkgit"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.2.6"
+        versionCode = 10
+        versionName = "0.2.7"
     }
 
     // Una sola firma estable para debug y release: así el actualizador puede

@@ -358,6 +358,8 @@ object Runtime {
             echo ${b64(p.installCmd)} | base64 -d > .harkgit.install.sh
             # npm 12: permite deps git/URL (EALLOWGIT), scripts de instalación (esbuild…) y devDependencies (vite…).
             export npm_config_allow_git=all npm_config_allow_remote=all npm_config_dangerously_allow_all_scripts=true
+            # Anula ajustes de ~/.npmrc que dejan sin binarios (bin-links=false, omit=…).
+            export npm_config_bin_links=true npm_config_ignore_scripts=false
             export npm_config_include=dev
             # Menos ruido: solo errores reales, sin avisos ERESOLVE/fund/audit que tapan el fallo.
             export npm_config_loglevel=error npm_config_legacy_peer_deps=true npm_config_fund=false npm_config_audit=false npm_config_update_notifier=false
@@ -378,8 +380,13 @@ object Runtime {
                 pkg upgrade -y 2>&1 | tail -n 10
                 hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
               elif [ -d node_modules ] && grep -qi ': not found\|cannot find module\|ERR_MODULE_NOT_FOUND' .harkgit.install.log; then
-                echo "⚙ node_modules quedó incompleto de un intento anterior. Reinstalando limpio y reintentando…"
-                rm -rf node_modules
+                echo "⚙ Faltan binarios de npm. Diagnóstico:"
+                echo "  bin-links=$d(npm config get bin-links) omit=$d(npm config get omit) .bin=$d(ls node_modules/.bin 2>/dev/null | wc -l)"
+                grep -sH 'bin-links\|omit\|production\|ignore-scripts' "$d{HOME}/.npmrc" "$d{PREFIX}/etc/npmrc" .npmrc 2>/dev/null | sed 's/^/  /'
+                echo "⚙ Reinstalando limpio y enlazando binarios (npm rebuild)…"
+                rm -rf node_modules package-lock.json
+                npm install 2>&1 | tail -n 5; npm rebuild 2>&1 | tail -n 3
+                echo "  .bin=$d(ls node_modules/.bin 2>/dev/null | wc -l)"
                 hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
               else
                 echo "✖ El comando de instalación terminó con error: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2
