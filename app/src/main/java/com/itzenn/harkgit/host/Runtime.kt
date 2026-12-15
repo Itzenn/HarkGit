@@ -72,7 +72,30 @@ object Runtime {
 
     // ───────────────────────────── Ciclo de vida ─────────────────────────────
 
-    fun start(p: Project) = scope.launch {
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    /** Mata el despliegue en Termux (árbol de procesos completo) y libera la app. */
+    fun forceCancel(p: Project) {
+        jobs.remove(p.id)?.cancel()
+        set(p.id) { it.copy(state = RunState.ERROR, message = "Cancelado") }
+        scope.launch {
+            runCatching {
+                TermuxBridge.run(app, """
+                    kt() { for c in ${'$'}(pgrep -P "${'$'}1" 2>/dev/null); do kt "${'$'}c"; done; kill -TERM "${'$'}1" 2>/dev/null; }
+                    PF="${'$'}HOME/harkgit/.deploy-${p.slug}.pid"
+                    [ -f "${'$'}PF" ] && kt "${'$'}(cat "${'$'}PF")"; rm -f "${'$'}PF"
+                    pkill -f "harkgit/${p.slug}/.harkgit.install.sh" 2>/dev/null; echo ok
+                """.trimIndent(), timeoutMs = 20_000)
+            }
+            refreshNotification()
+        }
+    }
+
+    fun start(p: Project): kotlinx.coroutines.Job {
+        val j = launchStart(p); jobs[p.id] = j; LiveTasks.onCancel(p.id) { forceCancel(p) }; return j
+    }
+
+    private fun launchStart(p: Project) = scope.launch {
         LiveTasks.begin(p.id, "Desplegando ${p.name}", "${p.repoFullName} @ ${p.branch} · ${p.type.label}")
         set(p.id) { it.copy(state = RunState.WORKING, message = "Sincronizando ${p.branch}…") }
         runCatching {
@@ -85,10 +108,12 @@ object Runtime {
             LiveTasks.finish(p.id, true, "En línea en ${s.localUrl ?: ":" + p.port}")
             RepoWatcher.clear(p.id)
         }.onFailure { e ->
-            log(p.id, "✖ ${e.message}")
-            set(p.id) { it.copy(state = RunState.ERROR, message = e.message ?: "Error") }
-            LiveTasks.finish(p.id, false, e.message ?: "Error")
+            val msg = if (e is kotlinx.coroutines.CancellationException) "Cancelado por ti" else e.message ?: "Error"
+            log(p.id, "✖ $msg")
+            set(p.id) { it.copy(state = RunState.ERROR, message = msg) }
+            LiveTasks.finish(p.id, false, msg)
         }
+        jobs.remove(p.id)
         refreshNotification()
     }
 
@@ -306,13 +331,13 @@ object Runtime {
         val d = "${'$'}"
         return """
             mkdir -p "${d}PREFIX/etc/apt/apt.conf.d"
-            printf '%s\n' 'APT::Get::Assume-Yes "true";' 'Dpkg::Options { "--force-confdef"; "--force-confnew"; };' > "${d}PREFIX/etc/apt/apt.conf.d/99harkgit"
+            printf '%s\n' 'APT::Get::Assume-Yes "true";' 'Dpkg::Options { "--force-confdef"; "--force-confold"; };' > "${d}PREFIX/etc/apt/apt.conf.d/99harkgit"
             export DEBIAN_FRONTEND=noninteractive
             hg_ok() { v=$d($bin --version 2>&1 | head -n 1); [ -n "${d}v" ] && ! echo "${d}v" | grep -qi 'cannot link\|not found'; }
             if ! hg_ok; then
               echo "⚙ $bin no funciona en Termux (${d}v). Reparando: pkg upgrade + $pkg…"
               export DEBIAN_FRONTEND=noninteractive
-              yes | pkg upgrade -y -o Dpkg::Options::=--force-confnew 2>&1 | tail -n 5
+              yes | pkg upgrade -y -o Dpkg::Options::=--force-confold 2>&1 | tail -n 5
               yes | pkg install -y $pkg 2>&1 | tail -n 5
             fi
             hg_ok || { echo "HG_NO_RUNTIME $bin"; exit 4; }
@@ -329,9 +354,23 @@ object Runtime {
         if (p.installCmd.isBlank()) return "true"
         val d = "${'$'}"
         return """
+            echo $d$d > "${d}HOME/harkgit/.deploy-${p.slug}.pid"
             echo ${b64(p.installCmd)} | base64 -d > .harkgit.install.sh
-            # npm 12 bloquea dependencias git/URL por defecto (EALLOWGIT); bots como Baileys las necesitan.
-            export npm_config_allow_git=all npm_config_allow_remote=all
+            # npm 12: permite deps git/URL (EALLOWGIT), scripts de instalación (esbuild…) y devDependencies (vite…).
+            export npm_config_allow_git=all npm_config_allow_remote=all npm_config_dangerously_allow_all_scripts=true
+            # Anula ajustes de ~/.npmrc que dejan sin binarios (bin-links=false, omit=…).
+            export npm_config_bin_links=true npm_config_ignore_scripts=false
+            export npm_config_include=dev
+            # Menos ruido: solo errores reales, sin avisos ERESOLVE/fund/audit que tapan el fallo.
+            export npm_config_loglevel=error npm_config_legacy_peer_deps=true npm_config_fund=false npm_config_audit=false npm_config_update_notifier=false
+            unset NODE_ENV
+            export PATH="${d}PWD/node_modules/.bin:${d}PATH"
+            # Termux mezcla versiones si solo se instala un paquete (ffmpeg pedía libssl.so.4): pkg upgrade una vez al día.
+            ST="${d}HOME/harkgit/.last-upgrade"
+            if grep -q 'pkg \|apt ' .harkgit.install.sh && [ "${d}(cat "${d}ST" 2>/dev/null)" != "${d}(date +%F)" ]; then
+              echo "⚙ Actualizando Termux (pkg upgrade) para evitar librerías desfasadas…"
+              yes | pkg upgrade -y 2>&1 | tail -n 8 && date +%F > "${d}ST"
+            fi
             hg_install() { bash .harkgit.install.sh 2>&1 | tee .harkgit.install.log; return $d{PIPESTATUS[0]}; }
             echo ${q("⚙ " + p.installCmd)}
             if ! hg_install; then
@@ -339,6 +378,15 @@ object Runtime {
                 echo "⚙ Termux tiene paquetes a medias. Reparando (dpkg --configure -a + pkg upgrade) y reintentando…"
                 dpkg --configure -a 2>&1 | tail -n 5
                 pkg upgrade -y 2>&1 | tail -n 10
+                hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
+              elif [ -d node_modules ] && grep -qi ': not found\|cannot find module\|ERR_MODULE_NOT_FOUND' .harkgit.install.log; then
+                echo "⚙ Faltan binarios de npm. Diagnóstico:"
+                echo "  bin-links=$d(npm config get bin-links) omit=$d(npm config get omit) .bin=$d(ls node_modules/.bin 2>/dev/null | wc -l)"
+                grep -sH 'bin-links\|omit\|production\|ignore-scripts' "$d{HOME}/.npmrc" "$d{PREFIX}/etc/npmrc" .npmrc 2>/dev/null | sed 's/^/  /'
+                echo "⚙ Reinstalando limpio y enlazando binarios (npm rebuild)…"
+                rm -rf node_modules package-lock.json
+                npm install 2>&1 | tail -n 5; npm rebuild 2>&1 | tail -n 3
+                echo "  .bin=$d(ls node_modules/.bin 2>/dev/null | wc -l)"
                 hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
               else
                 echo "✖ El comando de instalación terminó con error: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2

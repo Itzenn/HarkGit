@@ -43,6 +43,16 @@ object LiveTasks {
         if (t == null || t.id != id) t else t.copy(state = if (ok) TaskState.SUCCESS else TaskState.FAILED, result = result)
     }
 
+    private val cancelers = mutableMapOf<String, () -> Unit>()
+    fun onCancel(id: String, f: () -> Unit) { cancelers[id] = f }
+
+    /** Corta la tarea en curso: detiene el proceso en Termux (si hay manejador) y la marca como cancelada. */
+    fun forceCancel() {
+        val t = _task.value ?: return
+        cancelers.remove(t.id)?.invoke()
+        _task.update { it?.copy(state = TaskState.FAILED, result = "Cancelado por ti", lines = (it.lines + "■ cancelado por ti").takeLast(800)) }
+    }
+
     fun show() { if (_task.value != null) _visible.value = true }
     fun hide() { _visible.value = false }
     fun dismiss() { _visible.value = false; if (_task.value?.state != TaskState.RUNNING) _task.value = null }

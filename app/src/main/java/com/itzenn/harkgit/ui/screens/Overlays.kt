@@ -1,5 +1,6 @@
 package com.itzenn.harkgit.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,9 +168,10 @@ fun LiveTaskSheet(task: LiveTask) {
             Spacer(Modifier.height(10.dp))
             LiveTerminal(task.lines, Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp))
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionChip("Copiar registro", Icons.Rounded.ContentCopy, Hg.Violet) { ctx.copy(task.lines.joinToString("\n")) }
+            Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionChip("Copiar últimas líneas", Icons.Rounded.ContentCopy, Hg.Violet) { ctx.copy(task.lines.takeLast(150).joinToString("\n")) }
                 if (task.state == TaskState.RUNNING) ActionChip("Minimizar", Icons.Rounded.KeyboardArrowDown, Hg.Muted) { LiveTasks.hide() }
+                if (task.state == TaskState.RUNNING) ActionChip("Forzar cancelación", Icons.Rounded.Error, Hg.Red) { LiveTasks.forceCancel() }
                 else ActionChip("Listo", Icons.Rounded.CheckCircle, accent, filled = true) { LiveTasks.dismiss() }
                 if (task.state == TaskState.SUCCESS && task.result?.startsWith("http") == true) {
                     ActionChip("Abrir", Icons.Rounded.Link, Hg.Magenta) { ctx.openUrl(task.result) }
