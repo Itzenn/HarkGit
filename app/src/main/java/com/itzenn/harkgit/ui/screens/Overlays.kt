@@ -169,7 +169,7 @@ fun LiveTaskSheet(task: LiveTask) {
             LiveTerminal(task.lines, Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionChip("Copiar registro", Icons.Rounded.ContentCopy, Hg.Violet) { ctx.copy(task.lines.joinToString("\n")) }
+                ActionChip("Copiar últimas líneas", Icons.Rounded.ContentCopy, Hg.Violet) { ctx.copy(task.lines.takeLast(150).joinToString("\n")) }
                 if (task.state == TaskState.RUNNING) ActionChip("Minimizar", Icons.Rounded.KeyboardArrowDown, Hg.Muted) { LiveTasks.hide() }
                 if (task.state == TaskState.RUNNING) ActionChip("Forzar cancelación", Icons.Rounded.Error, Hg.Red) { LiveTasks.forceCancel() }
                 else ActionChip("Listo", Icons.Rounded.CheckCircle, accent, filled = true) { LiveTasks.dismiss() }

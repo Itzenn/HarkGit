@@ -359,6 +359,8 @@ object Runtime {
             # npm 12: permite deps git/URL (EALLOWGIT), scripts de instalación (esbuild…) y devDependencies (vite…).
             export npm_config_allow_git=all npm_config_allow_remote=all npm_config_dangerously_allow_all_scripts=true
             export npm_config_include=dev npm_config_production=false
+            # Menos ruido: solo errores reales, sin avisos ERESOLVE/fund/audit que tapan el fallo.
+            export npm_config_loglevel=error npm_config_legacy_peer_deps=true npm_config_fund=false npm_config_audit=false npm_config_update_notifier=false
             unset NODE_ENV
             export PATH="${d}PWD/node_modules/.bin:${d}PATH"
             # Termux mezcla versiones si solo se instala un paquete (ffmpeg pedía libssl.so.4): pkg upgrade una vez al día.

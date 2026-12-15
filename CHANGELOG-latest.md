@@ -1,5 +1,4 @@
-## HarkGit 0.2.4
+## HarkGit 0.2.5
 
-- Nuevo: botón «Forzar cancelación» en el modal en vivo; mata todo el proceso en Termux.
-- Arreglado: npm 12 ya no bloquea scripts de instalación (esbuild) ni omite devDependencies (vite: not found).
-- Arreglado: si la instalación usa pkg, HarkGit hace pkg upgrade una vez al día para evitar librerías desfasadas (ffmpeg pedía libssl.so.4).
+- npm ahora muestra solo errores reales (sin cientos de avisos ERESOLVE) y usa legacy-peer-deps para evitar conflictos de dependencias.
+- «Copiar últimas líneas» copia las 150 líneas finales, donde está el error.
