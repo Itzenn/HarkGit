@@ -103,9 +103,11 @@ object TermuxBridge {
         val res = withTimeoutOrNull(timeoutMs) { deferred.await() }
         pending.remove(id)
         // Margen para que lleguen las últimas líneas del socket.
-        if (live != null) { kotlinx.coroutines.delay(400); LiveLog.close(channel) }
+        var got = 0
+        if (live != null) { kotlinx.coroutines.delay(500); got = LiveLog.received(channel); LiveLog.close(channel) }
         val r = res ?: return CommandResult("", "", -1, "Termux no respondió (¿allow-external-apps=true?)")
-        val streamed = r.stdout.contains("HG_LIVE")
+        // Solo se da por transmitido si de verdad llegaron líneas por el socket.
+        val streamed = r.stdout.contains("HG_LIVE") && got > 1
         return r.copy(stdout = r.stdout.replace("HG_LIVE\n", "").replace("HG_LIVE", ""), streamed = streamed)
     }
 

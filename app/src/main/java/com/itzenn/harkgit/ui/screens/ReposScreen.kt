@@ -46,6 +46,7 @@ import com.itzenn.harkgit.data.ProjectType
 import com.itzenn.harkgit.data.SecureStore
 import com.itzenn.harkgit.github.GitHubApi
 import com.itzenn.harkgit.github.Repo
+import com.itzenn.harkgit.ui.components.navClearance
 import com.itzenn.harkgit.ui.components.GlassCard
 import com.itzenn.harkgit.ui.components.GradientTitle
 import com.itzenn.harkgit.ui.components.Pill
@@ -85,7 +86,7 @@ fun ReposScreen(onDeploy: (Project) -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = navClearance()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
