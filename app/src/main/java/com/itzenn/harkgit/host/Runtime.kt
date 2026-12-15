@@ -91,7 +91,9 @@ object Runtime {
         }
     }
 
-    fun start(p: Project) { jobs[p.id] = launchStart(p); LiveTasks.onCancel(p.id) { forceCancel(p) } }
+    fun start(p: Project): kotlinx.coroutines.Job {
+        val j = launchStart(p); jobs[p.id] = j; LiveTasks.onCancel(p.id) { forceCancel(p) }; return j
+    }
 
     private fun launchStart(p: Project) = scope.launch {
         LiveTasks.begin(p.id, "Desplegando ${p.name}", "${p.repoFullName} @ ${p.branch} · ${p.type.label}")
