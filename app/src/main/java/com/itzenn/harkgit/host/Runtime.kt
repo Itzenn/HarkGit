@@ -358,7 +358,7 @@ object Runtime {
             echo ${b64(p.installCmd)} | base64 -d > .harkgit.install.sh
             # npm 12: permite deps git/URL (EALLOWGIT), scripts de instalación (esbuild…) y devDependencies (vite…).
             export npm_config_allow_git=all npm_config_allow_remote=all npm_config_dangerously_allow_all_scripts=true
-            export npm_config_include=dev npm_config_production=false
+            export npm_config_include=dev
             # Menos ruido: solo errores reales, sin avisos ERESOLVE/fund/audit que tapan el fallo.
             export npm_config_loglevel=error npm_config_legacy_peer_deps=true npm_config_fund=false npm_config_audit=false npm_config_update_notifier=false
             unset NODE_ENV
@@ -376,6 +376,10 @@ object Runtime {
                 echo "⚙ Termux tiene paquetes a medias. Reparando (dpkg --configure -a + pkg upgrade) y reintentando…"
                 dpkg --configure -a 2>&1 | tail -n 5
                 pkg upgrade -y 2>&1 | tail -n 10
+                hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
+              elif [ -d node_modules ] && grep -qi ': not found\|cannot find module\|ERR_MODULE_NOT_FOUND' .harkgit.install.log; then
+                echo "⚙ node_modules quedó incompleto de un intento anterior. Reinstalando limpio y reintentando…"
+                rm -rf node_modules
                 hg_install || { echo "✖ La instalación volvió a fallar: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2; }
               else
                 echo "✖ El comando de instalación terminó con error: revisa las líneas de arriba"; echo HG_INSTALL_FAILED; exit 2
