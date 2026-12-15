@@ -127,7 +127,7 @@ object TermuxBridge {
     /** Preparación completa que HarkGit ejecuta por sí mismo, con salida en vivo. */
     val SETUP_SCRIPT = """
         export DEBIAN_FRONTEND=noninteractive
-        APT_OPTS='-o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confdef'
+        APT_OPTS='-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef'
         echo "⬆ Actualizando repositorios y paquetes (pkg upgrade)…"
         yes | pkg update -y ${'$'}APT_OPTS 2>&1
         yes | pkg upgrade -y ${'$'}APT_OPTS 2>&1

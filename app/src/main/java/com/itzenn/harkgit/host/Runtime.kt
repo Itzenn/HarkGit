@@ -331,13 +331,13 @@ object Runtime {
         val d = "${'$'}"
         return """
             mkdir -p "${d}PREFIX/etc/apt/apt.conf.d"
-            printf '%s\n' 'APT::Get::Assume-Yes "true";' 'Dpkg::Options { "--force-confdef"; "--force-confnew"; };' > "${d}PREFIX/etc/apt/apt.conf.d/99harkgit"
+            printf '%s\n' 'APT::Get::Assume-Yes "true";' 'Dpkg::Options { "--force-confdef"; "--force-confold"; };' > "${d}PREFIX/etc/apt/apt.conf.d/99harkgit"
             export DEBIAN_FRONTEND=noninteractive
             hg_ok() { v=$d($bin --version 2>&1 | head -n 1); [ -n "${d}v" ] && ! echo "${d}v" | grep -qi 'cannot link\|not found'; }
             if ! hg_ok; then
               echo "⚙ $bin no funciona en Termux (${d}v). Reparando: pkg upgrade + $pkg…"
               export DEBIAN_FRONTEND=noninteractive
-              yes | pkg upgrade -y -o Dpkg::Options::=--force-confnew 2>&1 | tail -n 5
+              yes | pkg upgrade -y -o Dpkg::Options::=--force-confold 2>&1 | tail -n 5
               yes | pkg install -y $pkg 2>&1 | tail -n 5
             fi
             hg_ok || { echo "HG_NO_RUNTIME $bin"; exit 4; }
